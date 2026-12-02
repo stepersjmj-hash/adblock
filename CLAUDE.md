@@ -375,6 +375,26 @@ MAIN world(flashvars 접근 때문)라 `chrome.*` 를 못 쓴다 →
      (`siteOpen === guardedOpen` 대입도 무시). 다른 프레임의 guardedOpen 끼리
      서로 물리는 경우도 한 번 왕복 후 끝난다.
 
+0-1. **사이트(React)가 관리하는 노드를 지우면 앱이 멈춘다** (v2.14.2, 쿠팡 카테고리
+   목록 `www.coupang.com/np/categories/<id>?page=N`). 증상: 페이지 번호를 누르면
+   주소만 바뀌고 상품 목록이 빈 채로 남음 → 새로고침해야 보임. 콘솔에
+   `NotFoundError: Failed to execute 'removeChild' on 'Node'` (React 내부).
+   - 원인: 쿠팡이 페이지 전환 중 body 에 전체 화면 로딩 레이어
+     (`div.fw-fixed.fw-z-[200000]`, 바깥은 투명, 안에 배경·스피너 div)를 띄우는데
+     `cleaner.js` 의 `removeOverlays()`(투명·전체화면·텍스트 없음 = 클릭 함정)
+     조건에 걸려 **삽입되자마자 같은 ms 에 삭제**됐다. 나중에 React 가 그 노드를
+     치우려다 예외 → 렌더링 중단.
+   - 찾은 법: 페이지에 MutationObserver 를 걸어 body 직계 추가/삭제를 기록하고
+     페이지 넘김 → 같은 시각에 추가·삭제된 로딩 div 발견. 확장 없는 Browser pane
+     에서는 같은 클릭으로 60개 상품이 정상 표시되고 오류 없음을 대조 확인.
+     (원본 HTML 에 규칙을 대입해 보는 것만으론 못 찾음 — 클라이언트가 만드는 노드)
+   - 수정: ① 자식 요소가 **하나도 없는** 레이어만 대상(로딩·모달은 자식이 있음)
+     ② 지우지 않고 **숨김**(`display:none !important; pointer-events:none`).
+   - 교훈: 함정 0(전역 객체 고정)과 같은 뿌리 — **사이트 DOM 을 지우지 말고
+     무력화할 것.** `removeAds()` 는 아직 remove 를 쓰는데, 광고 노드는 보통
+     사이트 앱이 관리하지 않아 괜찮았다. 같은 증상이 광고 셀렉터 쪽에서 나면
+     거기도 숨김으로 바꿀 것.
+
 1. **광고 도메인이 매 접속마다 바뀜** — kissjav의 광고는 `coverdistilltile.com`,
    `qfanakacp.in`, `alfalfaemployeeresource.com` 처럼 랜덤 영단어 도메인을 씀.
    개별 도메인 추가로는 못 막아서 → `initiatorDomains` 화이트리스트 규칙(id:4)으로
@@ -537,4 +557,9 @@ node --check popup-guard.js && node --check downloader.js && node --check cleane
 - egguniverse 영상 여러 개 (v2.14.1): 영상마다 버튼, 재생 전 영상은 버튼이 재생을
   대신 눌러 주소를 받음. 미니 송북 페이지에 새 코드를 주입해 버튼 3개 배치 확인,
   재생 전이던 Sitcom 을 버튼만으로 받아 "Dunk! Dunk! Dunk! - Sitcom.mp4"(66MB) 생성 확인.
-- version 2.14.1.
+- 쿠팡 페이지 넘김 수정 (v2.14.2): cleaner 가 쿠팡 로딩 레이어를 지워 React 가
+  멈추던 문제. 오버레이 판정을 "자식 없음"으로 좁히고 삭제 대신 숨김. 새 판정이
+  로딩형 레이어는 건드리지 않고 빈 클릭 함정만 숨기는 것을 쿠팡 페이지에서 확인,
+  확장 없는 브라우저에서 같은 페이지 넘김이 정상임도 확인. 확장 재로드 후 실사용은
+  사용자 확인 필요.
+- version 2.14.2.

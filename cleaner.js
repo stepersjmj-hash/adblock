@@ -53,11 +53,27 @@
     }
   }
 
-  // 화면 전체를 덮는 투명 클릭 유도 오버레이 제거.
+  // 화면 전체를 덮는 투명 클릭 유도 오버레이 무력화.
   // 오탐을 막기 위해 조건을 좁게 잡음: body 직계 자식 + 화면 90% 이상 덮음
-  // + 투명 + 내용(텍스트/영상/iframe) 없음 → 사실상 클릭 함정만 해당
+  // + 투명 + **자식 요소가 하나도 없음** → 사실상 클릭 함정만 해당
+  //
+  // ⚠️ 지우지(remove) 말고 숨긴다 (v2.14.2). 쿠팡은 페이지를 넘길 때 React 가
+  //   body 에 전체 화면 로딩 레이어(fixed, z-index 200000, 바깥 div 는 투명,
+  //   안에 배경·스피너 div)를 띄운다. 예전 조건(텍스트 없음)에 걸려 우리가 즉시
+  //   지웠고, React 가 나중에 그 노드를 치우려다 "removeChild … not a child"
+  //   예외로 렌더링이 멈춰 → 상품 목록이 빈 채로 남고 새로고침해야 보였다.
+  //   사이트(React 등)가 관리하는 노드를 지우면 이렇게 앱이 깨진다.
+  function hideOverlay(el) {
+    el.style.setProperty("display", "none", "important");
+    el.style.setProperty("pointer-events", "none", "important");
+    el.dataset.mjHidden = "1";
+  }
+
   function removeOverlays() {
     document.querySelectorAll("body > div, body > a").forEach((el) => {
+      if (el.dataset.mjHidden) return;
+      // 로딩 레이어·모달처럼 안에 뭔가 든 것은 클릭 함정이 아니다
+      if (el.children.length) return;
       const cs = getComputedStyle(el);
       if (cs.position !== "fixed" && cs.position !== "absolute") return;
       const z = parseInt(cs.zIndex, 10);
@@ -68,11 +84,9 @@
       if (!coversScreen) return;
       const isTransparent =
         cs.opacity === "0" || cs.backgroundColor === "rgba(0, 0, 0, 0)";
-      const isEmpty =
-        (el.textContent || "").trim() === "" &&
-        !el.querySelector("video, iframe, img, input, button");
+      const isEmpty = (el.textContent || "").trim() === "";
       if (isTransparent && isEmpty) {
-        el.remove();
+        hideOverlay(el);
       }
     });
   }
