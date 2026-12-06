@@ -255,13 +255,49 @@
   // ── 네이티브 HLS: <video src="….m3u8"> 를 브라우저가 직접 재생하는 페이지 ──
   // (egguniverse.com = 잉글리시에그, Cloudflare Stream). jwplayer 가 없어서
   // 위 getHlsInfo 로는 못 잡는다. 재생 중인 m3u8 주소를 그대로 쓴다.
-  // blob: 주소(MSE 플레이어)는 http 가 아니라서 자연히 제외된다.
+  // blob: 주소(MSE 플레이어)는 hls.js 인스턴스에서 원본 주소를 찾는다(hlsJsSrc).
   //
   // 한 페이지에 영상이 여러 개일 수 있어서(미니 송북: Animation/Sitcom/Chant)
   // 이 경로만 **영상마다 버튼**을 따로 단다 (아래 ensureNativeHlsButtons).
   function nativeHlsSrc(v) {
     const s = v.currentSrc || v.src || "";
-    return /^https?:\/\/[^#]*\.m3u8(\?|$)/i.test(s) ? s : null;
+    if (/^https?:\/\/[^#]*\.m3u8(\?|$)/i.test(s)) return s;
+    if (s.startsWith("blob:")) return hlsJsSrc(v);
+    return null;
+  }
+
+  // hls.js 로 재생하는 페이지 (nightyd 등, v2.15.0): <video src="blob:…"> 라 주소가
+  // 안 보인다. 페이지 전역에 둔 hls.js 인스턴스(`var hls = new Hls()`)를 찾아
+  // 그 영상에 붙은(media === v) 인스턴스의 원본 m3u8 주소(.url)를 쓴다.
+  // 지역 변수로 숨겨 둔 인스턴스는 못 찾는다 → 그런 사이트는 버튼이 안 뜰 뿐 무해.
+  const hlsJsCache = new WeakMap(); // video → { blob, url }
+  function hlsJsSrc(v) {
+    if (typeof window.Hls !== "function") return null;
+    const blob = v.currentSrc || v.src;
+    const c = hlsJsCache.get(v);
+    if (c && c.blob === blob) return c.url;
+    let url = null;
+    for (const k of Object.keys(window)) {
+      let o;
+      try {
+        o = window[k];
+      } catch (e) {
+        continue;
+      }
+      if (
+        o &&
+        typeof o === "object" &&
+        typeof o.loadSource === "function" &&
+        o.media === v &&
+        typeof o.url === "string" &&
+        /^https?:/i.test(o.url)
+      ) {
+        url = o.url;
+        break;
+      }
+    }
+    if (url) hlsJsCache.set(v, { blob, url });
+    return url;
   }
 
   // 재생 전에는 src 가 비어 있고, 사이트의 "○○ 영상 재생" 버튼을 눌러야
@@ -296,9 +332,12 @@
 
   // 파일명: "곡/영상 제목 - 구분(Animation 등)". 구분은 영상이 여러 개일 때만.
   function nativeHlsFilename(v, box, multi) {
-    const t = document.querySelector(
-      '[class*="songTitle"], [class*="playerTitle"], [class*="player-title"], h1'
-    );
+    // 화면에 보이는 것만 — nightyd 는 첫 h1 이 숨겨진 SEO 키워드 덩어리다
+    const t = [
+      ...document.querySelectorAll(
+        '[class*="songTitle"], [class*="playerTitle"], [class*="player-title"], h1'
+      )
+    ].find((el) => el.getClientRects().length && sanitize(el.textContent));
     const og = document.querySelector('meta[property="og:title"]');
     let name =
       sanitize(t && t.textContent) ||

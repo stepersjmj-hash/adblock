@@ -244,6 +244,26 @@
     blob 이름·크기만 기록(사용자 다운로드 폴더에 파일을 만들지 않게).
     설치된 옛 버전도 같이 돌아서 화면에 옛 버튼이 겹쳐 보일 수 있음에 주의.
 
+- nightyd2.top (`/v/<id>`, v2.15.0): 다운로드 버튼만. **hls.js(MSE)** 로 재생해서
+  `<video src="blob:…">` 라 주소가 안 보인다. 페이지가 `var hls = new Hls()` 로
+  **전역**에 인스턴스를 두므로 `hlsJsSrc()` 가 window 전역을 훑어
+  `loadSource` 함수가 있고 `media === video` 인 객체의 `.url`(원본 m3u8)을 쓴다.
+  → `nativeHlsSrc()` 가 blob: 일 때 이걸 부르므로 기존 영상별 버튼 경로를 그대로 탄다.
+  `window.Hls` 가 없는 사이트(유튜브 등 blob 영상)는 아예 안 훑는다.
+  인스턴스를 지역 변수에 숨긴 사이트는 못 찾음(버튼이 안 뜰 뿐 무해).
+  - 스트림: `proxy.yadongcloud.top/…/index.m3u8` 단일 미디어 플레이리스트,
+    fMP4(`index_init.mp4` + `indexNNN.m4s`), 소리 포함(init 에 mp4a) → 이어 붙이면 mp4.
+  - 파일명 함정: **첫 `h1` 이 숨겨진 SEO 키워드 덩어리**(`h1.hidden`, "제목 한국야동,
+    일본야동,…"). → `nativeHlsFilename()` 이 **화면에 보이는**(`getClientRects().length`)
+    제목 요소만 고르게 바꿈. 진짜 제목은 두 번째 h1.
+  - 검증 함정: https 페이지에서 `fetch('http://127.0.0.1:8765/…')` 로 새 코드를 넣던
+    방법이 이번엔 **멈춤**(크롬 로컬 네트워크 접근 제한으로 보임 — 요청이 안 끝남,
+    javascript_tool 45초 타임아웃). 바뀐 함수만 javascript_tool 로 직접 넣어 확인함.
+    로컬 서버는 `ThreadingHTTPServer` 로 띄울 것(단일 스레드는 연결 하나에 묶임).
+  - 검증: 주소 감지 0.8ms, 파일명 "여간부 임중사님과.mp4", 세그먼트 47개 수신.
+    같은 순서로 이어 붙인 파일을 ffprobe — 1080p h264 + aac, 3:04.7(페이지와 일치),
+    전체 디코드 오류 없음.
+
 ### 확장이 깔린 채로 팝언더 목적지를 알아내는 법 (v2.12.1에서 확립)
 
 확장을 끌 수 없거나(봇 검사로 Browser pane 접근 불가) 팝언더가 교차 출처
@@ -451,7 +471,8 @@ MAIN world(flashvars 접근 때문)라 `chrome.*` 를 못 쓴다 →
   CORS 허용됨) 하나의 .ts로 합쳐 저장. AES-128 암호화 스트림은 미지원(에러 표시).
   fMP4(`#EXT-X-MAP`) 스트림은 .mp4 로 저장하고, 오디오가 별도 트랙이면 합친다
   (v2.14.0, 위 egguniverse 항목 참고). `<video src=".m3u8">` 로 직접 재생하는
-  페이지는 jwplayer 없이도 `getNativeHlsInfo()` 가 잡는다.
+  페이지는 jwplayer 없이도 `getNativeHlsInfo()` 가 잡는다. hls.js 로 재생해서
+  `src` 가 blob: 인 페이지는 전역 hls.js 인스턴스에서 주소를 꺼낸다(`hlsJsSrc`, v2.15.0).
   호스트를 계속 바꾸므로 목록에 없어도 URL이 `/embed/…` `/embed-…` `/e/…`
   형태면 자동 인정(`isEmbedLikePage`) — jwplayer HLS 소스가 실제로 있을 때만
   버튼이 뜨므로 일반 사이트엔 영향 없음.
@@ -562,4 +583,8 @@ node --check popup-guard.js && node --check downloader.js && node --check cleane
   로딩형 레이어는 건드리지 않고 빈 클릭 함정만 숨기는 것을 쿠팡 페이지에서 확인,
   확장 없는 브라우저에서 같은 페이지 넘김이 정상임도 확인. 확장 재로드 후 실사용은
   사용자 확인 필요.
-- version 2.14.2.
+- nightyd2.top 다운로드 (v2.15.0): hls.js(blob) 재생 페이지에서 전역 인스턴스로
+  m3u8 감지 + 숨김 h1 건너뛰고 보이는 제목으로 파일명. 페이지에서 감지·파일명·
+  세그먼트 수신 확인, 이어 붙인 결과를 ffprobe·디코드로 확인. 확장 재로드 후 버튼
+  클릭 실저장은 사용자 확인 필요.
+- version 2.15.0.
