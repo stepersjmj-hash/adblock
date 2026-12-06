@@ -61,12 +61,19 @@
   const inFrame = window.top !== window.self;
   let parentTitle = "";
 
+  // 화면에 보이는 첫 제목 요소 — nightyd 는 첫 h1 이 숨겨진 SEO 키워드 덩어리다
+  function visibleTitleEl(sel) {
+    return [...document.querySelectorAll(sel)].find(
+      (el) => el.getClientRects().length && sanitize(el.textContent)
+    );
+  }
+
   // 이 페이지 자체가 가진 글 제목: og:title → h1 → 쓸 만한 <title>
   function ownPageTitle() {
     const og = document.querySelector('meta[property="og:title"]');
     const t1 = sanitize(og && og.content);
     if (t1) return trimSiteName(t1);
-    const h1 = document.querySelector("h1");
+    const h1 = visibleTitleEl("h1");
     const t2 = sanitize(h1 && h1.textContent);
     if (t2.length >= 2) return t2;
     return usefulDocTitle();
@@ -259,9 +266,16 @@
   //
   // 한 페이지에 영상이 여러 개일 수 있어서(미니 송북: Animation/Sitcom/Chant)
   // 이 경로만 **영상마다 버튼**을 따로 단다 (아래 ensureNativeHlsButtons).
+  // 플레이리스트 주소를 iframe 으로 바로 연 페이지 (nightyd `/hls/playlist?id=…`, v2.15.1):
+  // 크롬이 m3u8 을 **미디어 문서**(body 에 <video> 하나)로 직접 재생한다.
+  // 주소에 .m3u8 이 없어도 문서 형식으로 HLS 임을 안다.
+  const isMediaDoc = /mpegurl/i.test(document.contentType || "");
+
   function nativeHlsSrc(v) {
-    const s = v.currentSrc || v.src || "";
+    const srcEl = v.querySelector("source[src]");
+    const s = v.currentSrc || v.src || (srcEl && srcEl.src) || "";
     if (/^https?:\/\/[^#]*\.m3u8(\?|$)/i.test(s)) return s;
+    if (isMediaDoc && /^https?:/i.test(s)) return s;
     if (s.startsWith("blob:")) return hlsJsSrc(v);
     return null;
   }
@@ -332,15 +346,14 @@
 
   // 파일명: "곡/영상 제목 - 구분(Animation 등)". 구분은 영상이 여러 개일 때만.
   function nativeHlsFilename(v, box, multi) {
-    // 화면에 보이는 것만 — nightyd 는 첫 h1 이 숨겨진 SEO 키워드 덩어리다
-    const t = [
-      ...document.querySelectorAll(
-        '[class*="songTitle"], [class*="playerTitle"], [class*="player-title"], h1'
-      )
-    ].find((el) => el.getClientRects().length && sanitize(el.textContent));
+    const t = visibleTitleEl(
+      '[class*="songTitle"], [class*="playerTitle"], [class*="player-title"], h1'
+    );
     const og = document.querySelector('meta[property="og:title"]');
     let name =
       sanitize(t && t.textContent) ||
+      // 미디어 문서 iframe 은 <title> 이 주소 조각이라 부모 글 제목이 우선
+      (isMediaDoc && parentTitle) ||
       usefulDocTitle() ||
       parentTitle ||
       trimSiteName(og && og.content) ||
@@ -368,8 +381,26 @@
   // 마스터 플레이리스트면 BANDWIDTH가 가장 높은 화질을 골라 내려감.
   // 오디오가 별도 트랙(#EXT-X-MEDIA:TYPE=AUDIO)이면 그 주소도 함께 돌려준다
   // — 그 경우 영상 variant 에는 소리가 없다 (Cloudflare Stream 이 이런 구조).
+  // 플레이리스트는 #EXTM3U 로 시작해야 한다. nightyd 는 플레이리스트를 **글 조회 1번에
+  // 한 번만** 내준다 — 플레이어가 이미 받아 갔으면 글 페이지(HTML)로 리다이렉트된다.
+  // 그럴 땐 글 페이지를 한 번 다시 조회해 권한을 되살린 뒤 재시도한다.
+  // (iframe 이면 글 페이지 = document.referrer, 아니면 지금 페이지)
+  async function fetchPlaylist(url) {
+    let text = await fetchText(url);
+    if (/^\s*#EXTM3U/.test(text)) return text;
+    const page = inFrame ? document.referrer : location.href;
+    if (page) {
+      try {
+        await fetch(page, { credentials: "include" }).then((r) => r.text());
+        text = await fetchText(url);
+      } catch (e) {}
+    }
+    if (!/^\s*#EXTM3U/.test(text)) throw new Error("플레이리스트를 못 받음 (새로고침 후 다시)");
+    return text;
+  }
+
   async function resolveMediaPlaylist(url) {
-    const text = await fetchText(url);
+    const text = await fetchPlaylist(url);
     if (!/#EXT-X-STREAM-INF/.test(text)) return { url, text, audioUrl: null };
     const lines = text.split(/\r?\n/);
     let best = null;
@@ -395,21 +426,71 @@
       if (pick) audioUrl = new URL(attr(pick, "URI"), url).href;
     }
     const mediaUrl = new URL(best.uri, url).href;
-    return { url: mediaUrl, text: await fetchText(mediaUrl), audioUrl };
+    return { url: mediaUrl, text: await fetchPlaylist(mediaUrl), audioUrl };
   }
 
+  // 세그먼트마다 적용되는 키를 함께 돌려준다 (keys[i] = null 이면 평문).
+  // AES-128 만 지원 (v2.15.1, nightyd). SAMPLE-AES 등은 미지원.
   function parseMediaPlaylist(text, base) {
-    if (/#EXT-X-KEY:(?!METHOD=NONE)/.test(text)) {
-      throw new Error("암호화 스트림 미지원");
-    }
     const initUri = (text.match(/#EXT-X-MAP:URI="([^"]+)"/) || [])[1];
-    const segs = text
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith("#"))
-      .map((l) => new URL(l, base).href);
+    let seq = parseInt((text.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/) || [])[1] || "0", 10);
+    let key = null;
+    const segs = [];
+    const keys = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const l = raw.trim();
+      if (!l) continue;
+      if (l.startsWith("#EXT-X-KEY:")) {
+        const method = attr(l, "METHOD");
+        if (method === "NONE") key = null;
+        else if (method === "AES-128") {
+          let uri = new URL(attr(l, "URI"), base);
+          // 키 주소가 http 로 적혀 있으면 https 페이지에서 혼합 콘텐츠로 막힌다
+          if (uri.protocol === "http:" && location.protocol === "https:") uri.protocol = "https:";
+          key = { uri: uri.href, iv: attr(l, "IV") };
+        } else throw new Error("암호화 방식 미지원 (" + method + ")");
+        continue;
+      }
+      if (l.startsWith("#")) continue;
+      segs.push(new URL(l, base).href);
+      // IV 가 없으면 세그먼트 순번(media sequence)이 IV
+      keys.push(key && { uri: key.uri, iv: key.iv, seq });
+      seq++;
+    }
     if (!segs.length) throw new Error("세그먼트 없음");
-    return { init: initUri ? new URL(initUri, base).href : null, segs };
+    return { init: initUri ? new URL(initUri, base).href : null, segs, keys };
+  }
+
+  function ivBytes(k) {
+    const iv = new Uint8Array(16);
+    if (k.iv) {
+      const hex = k.iv.replace(/^0x/i, "").padStart(32, "0");
+      for (let i = 0; i < 16; i++) iv[i] = parseInt(hex.substr(i * 2, 2), 16);
+    } else {
+      new DataView(iv.buffer).setUint32(12, k.seq);
+    }
+    return iv;
+  }
+
+  // AES-128-CBC 로 암호화된 세그먼트를 그 자리에서 푼다
+  async function decryptSegs(list, bufs) {
+    if (!list.keys || !list.keys.some(Boolean)) return bufs;
+    const cache = new Map();
+    for (let i = 0; i < bufs.length; i++) {
+      const k = list.keys[i];
+      if (!k) continue;
+      if (!cache.has(k.uri)) {
+        const res = await fetch(k.uri, { credentials: "include" });
+        if (!res.ok) throw new Error("키 HTTP " + res.status);
+        const raw = await res.arrayBuffer();
+        if (raw.byteLength !== 16) throw new Error("키 형식 오류");
+        cache.set(k.uri, await crypto.subtle.importKey("raw", raw, "AES-CBC", false, ["decrypt"]));
+      }
+      bufs[i] = new Uint8Array(
+        await crypto.subtle.decrypt({ name: "AES-CBC", iv: ivBytes(k) }, cache.get(k.uri), bufs[i])
+      );
+    }
+    return bufs;
   }
 
   // ── fMP4 영상 + fMP4 오디오 → MP4 하나로 합치기 ─────────────────────
@@ -549,8 +630,8 @@
     const total = video.segs.length + (audio ? audio.segs.length : 0);
     let done = 0;
     const tick = () => onProgress(++done, total);
-    const vSegs = await fetchAll(video.segs, tick);
-    const aSegs = audio ? await fetchAll(audio.segs, tick) : [];
+    const vSegs = await decryptSegs(video, await fetchAll(video.segs, tick));
+    const aSegs = audio ? await decryptSegs(audio, await fetchAll(audio.segs, tick)) : [];
     if (audio) {
       const [vInit, aInit] = await fetchAll([video.init, audio.init], () => {});
       return { blob: muxFmp4(vInit, vSegs, aInit, aSegs), ext: ".mp4" };
@@ -795,6 +876,14 @@
         if (!box || !box.parentElement) continue;
         rec = { btn: createNativeButton(v, box), box };
         nativeBtns.set(v, rec);
+      }
+      // 미디어 문서(iframe 에 플레이리스트를 바로 연 것)는 화면 = 영상뿐이라 띄워 둔다
+      if (isMediaDoc) {
+        if (!rec.btn.isConnected && document.body) {
+          styleFloating(rec.btn);
+          document.body.appendChild(rec.btn);
+        }
+        continue;
       }
       // React 가 다시 그리며 버튼을 지웠으면 다시 붙인다
       if (!rec.btn.isConnected && rec.box.isConnected && rec.box.parentElement) {

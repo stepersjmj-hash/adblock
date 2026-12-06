@@ -264,6 +264,31 @@
     같은 순서로 이어 붙인 파일을 ffprobe — 1080p h264 + aac, 3:04.7(페이지와 일치),
     전체 디코드 오류 없음.
 
+  - **글마다 플레이어 방식이 다름** (v2.15.1, `/v/28909`): hls.js 가 아니라
+    `<iframe src="/hls/playlist?id=<id>">` — 플레이리스트 주소를 iframe 으로 바로 열어
+    크롬이 **미디어 문서**(`document.contentType` = `application/vnd.apple.mpegurl`,
+    body 에 `<video><source>` 하나)로 직접 재생한다. 주소에 `.m3u8` 이 없어 감지 실패했었음.
+    → `isMediaDoc` 이면 video 의 http(s) 주소를 HLS 로 인정, 버튼은 iframe 안 우상단에
+    띄움(styleFloating). 미디어 문서는 `<title>` 이 비어 있어 부모 글 제목(postMessage)을
+    우선 사용. 부모의 `ownPageTitle()` 도 숨김 h1 을 건너뛰게 `visibleTitleEl()` 로 바꿈
+    (이 사이트 og:title 은 `property` 가 아니라 `name` 속성이라 안 잡힘 → h1 이 쓰임).
+    - **플레이리스트 1회용**: 글 조회 1번에 플레이리스트를 한 번만 준다. 이미 받아 간
+      뒤에 다시 요청하면(fetch·iframe 모두) **글 페이지 HTML 로 리다이렉트**된다.
+      글 페이지를 한 번 다시 조회하면 다시 열림 → `fetchPlaylist()` 가 응답이 `#EXTM3U`
+      가 아니면 글 페이지(iframe 이면 `document.referrer`)를 조회하고 1회 재시도.
+      (node 에서는 소모가 재현 안 됨 — 브라우저 세션 기준인 듯)
+    - **AES-128 암호화**: `#EXT-X-KEY:METHOD=AES-128,URI="http://nightyd2.top/hls/key/<id>"`.
+      `parseMediaPlaylist()` 가 세그먼트별 키(`keys[i]`)를 돌려주고 `decryptSegs()` 가
+      WebCrypto AES-CBC 로 푼다(IV 없으면 media sequence 번호). **키 주소가 http 라
+      https 페이지에서 혼합 콘텐츠로 막히므로 https 로 올려서** 받는다. SAMPLE-AES 는 미지원.
+    - 세그먼트는 `yd-r2.com/<id>/<랜덤>.dat|.xyz|.bin` (확장자 위장, 내용은 TS, CORS 허용)
+      → `.ts` 로 저장.
+    - 검증: 실제 downloader.js 를 node 하네스(`window.__t` 로 내부 함수 노출, 쿠키 저장
+      fetch)로 돌려 52개 세그먼트 복호화 → 234MB .ts, TS 동기 바이트 확인, ffprobe
+      h264 604x1080 + aac 5:11(플레이어 311.2초와 일치), 전체 디코드 오류 없음.
+      브라우저 iframe 안에서 재조회 후 플레이리스트 재획득·키 16바이트·리퍼러=글 주소·
+      버튼 가림 없음 확인.
+
 ### 확장이 깔린 채로 팝언더 목적지를 알아내는 법 (v2.12.1에서 확립)
 
 확장을 끌 수 없거나(봇 검사로 Browser pane 접근 불가) 팝언더가 교차 출처
@@ -468,7 +493,7 @@ MAIN world(flashvars 접근 때문)라 `chrome.*` 를 못 쓴다 →
 - mp4 없이 HLS(m3u8) 스트리밍만 주는 임베드 호스트 (xxembed, guccihide 등):
   `downloader.js`의 `HLS_HOSTS`에 도메인 추가. jwplayer 소스에서 m3u8을 얻어
   최고 화질 variant의 세그먼트를 fetch로 전부 받아(플레이어와 같은 경로라
-  CORS 허용됨) 하나의 .ts로 합쳐 저장. AES-128 암호화 스트림은 미지원(에러 표시).
+  CORS 허용됨) 하나의 .ts로 합쳐 저장. AES-128 암호화 스트림은 복호화해서 저장(v2.15.1).
   fMP4(`#EXT-X-MAP`) 스트림은 .mp4 로 저장하고, 오디오가 별도 트랙이면 합친다
   (v2.14.0, 위 egguniverse 항목 참고). `<video src=".m3u8">` 로 직접 재생하는
   페이지는 jwplayer 없이도 `getNativeHlsInfo()` 가 잡는다. hls.js 로 재생해서
@@ -587,4 +612,7 @@ node --check popup-guard.js && node --check downloader.js && node --check cleane
   m3u8 감지 + 숨김 h1 건너뛰고 보이는 제목으로 파일명. 페이지에서 감지·파일명·
   세그먼트 수신 확인, 이어 붙인 결과를 ffprobe·디코드로 확인. 확장 재로드 후 버튼
   클릭 실저장은 사용자 확인 필요.
-- version 2.15.0.
+- nightyd2.top 미디어 문서 플레이어 (v2.15.1): `/hls/playlist` iframe 감지, 1회용
+  플레이리스트 재획득, AES-128 복호화. node 하네스로 실제 받기·복호화·ffprobe 확인,
+  브라우저에서 재획득·버튼 위치 확인. 확장 재로드 후 실저장은 사용자 확인 필요.
+- version 2.15.1.
