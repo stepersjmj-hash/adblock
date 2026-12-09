@@ -9,6 +9,7 @@
 |------|--------------|------|
 | `manifest.json` | — | MV3 매니페스트. action(팝업)·background·DNR 규칙 연결 |
 | `background.js` | service worker | on/off 상태 관리 — DNR 룰셋 토글 + 콘텐트 스크립트 동적 등록/해제 + 툴바 아이콘/배지 |
+| `dev-reload.js` | service worker (`background.js` 맨 끝 `importScripts`) | 개발용 자동 새로고침(v2.16.0). 압축해제 설치일 때만 1초마다 `DEV_WATCH` 파일 fetch→SHA-256, `storage.session` 기준값과 다르면 `chrome.runtime.reload()`. 매 확인의 storage 호출로 SW가 잠들지 않고, 30초 알람(`alarms` 권한)·onStartup·onInstalled로 다시 깨움. 사이트 탭은 자동 새로고침 안 함(F5). 파일을 추가하면 `DEV_WATCH`에도 넣는다 |
 | `popup.html` / `popup.js` | 확장 페이지 | 툴바 버튼 팝업. 토글 스위치로 `storage.local.enabled` 변경 |
 | `icons/` | — | 툴바 아이콘. `icon<size>.png`(켜짐, 분홍) / `icon<size>-off.png`(꺼짐, 회색) |
 | `rules.json` | declarativeNetRequest | 네트워크 차단 규칙 (도메인 목록 + 정규식 + 화이트리스트) |
@@ -519,7 +520,7 @@ MAIN world(flashvars 접근 때문)라 `chrome.*` 를 못 쓴다 →
 
 ```bash
 python -c "import json; json.load(open('manifest.json',encoding='utf-8')); json.load(open('rules.json',encoding='utf-8')); print('JSON OK')"
-node --check popup-guard.js && node --check downloader.js && node --check cleaner.js && node --check background.js && node --check popup.js && node --check ebs-downloader.js
+node --check popup-guard.js && node --check downloader.js && node --check cleaner.js && node --check background.js && node --check popup.js && node --check ebs-downloader.js && node --check dev-reload.js
 ```
 
 아이콘을 다시 만들려면 (의존성 없이 순수 파이썬으로 PNG 생성):
@@ -529,8 +530,9 @@ node --check popup-guard.js && node --check downloader.js && node --check cleane
 ## 로드/테스트
 
 `chrome://extensions` → 개발자 모드 → 압축해제된 확장 로드 → 이 폴더 선택.
-**파일 수정 후엔 확장 새로고침(↻) + 페이지 Ctrl+Shift+R** (특히 매니페스트나
-새 content_script 추가 시 확장 재로드 필수).
+**파일을 저장하면 확장은 1~2초 안에 자동으로 다시 로드된다**(`dev-reload.js`, v2.16.0~). 사이트 탭은 직접 Ctrl+Shift+R.
+manifest 문법 오류 등으로 로드가 실패했을 때만 `chrome://extensions`에서 ↻.
+Playwright `--load-extension`으로 올린 확장은 `runtime.reload()` 하면 내려가 버리므로 자동 새로고침 자체는 실제 크롬에서 확인한다.
 
 ## 현재 상태 (검증 완료)
 

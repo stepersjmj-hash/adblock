@@ -204,3 +204,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 // 서비스 워커가 깨어날 때마다 상태를 맞춰줌 (등록이 유실된 경우 자가 복구)
 sync();
+
+// 개발용 자동 새로고침(압축해제 설치일 때만). 파일을 저장하면 확장을 다시 로드한다.
+importScripts("dev-reload.js");
