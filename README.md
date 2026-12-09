@@ -108,3 +108,5 @@ HilltopAds 계열 등)는 도메인 목록만으로는 못 막는다. 이런 사
   `RIGHTCLICK_EXCLUDED` 배열에 도메인 추가
 - 광고가 아닌 요소가 사라지는 사이트 → `cleaner.js`의 `AD_SELECTORS`에서
   해당 선택자 제거
+  (또는 `background.js` 의 cleaner `excludeMatches` 에 그 사이트를 추가해 요소 제거를
+  통째로 끈다 — Gmail·구글 문서·드라이브·캘린더·Keep 은 이미 제외됨, v2.15.2)

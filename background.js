@@ -29,6 +29,17 @@ const CONTENT_SCRIPTS = [
   {
     id: "cleaner",
     matches: ["<all_urls>"],
+    // 광고 요소 제거가 오히려 앱을 깨뜨리는 정상 웹앱 (v2.15.2).
+    // Gmail 은 메일 본문 컨테이너 클래스가 `adn ads` 라 범용 광고 선택자 `.ads` 에
+    // 걸려 **열어 본 메일의 보낸 사람·본문이 통째로 삭제**됐다(제목만 남음).
+    // 이런 앱에는 지울 광고도 없으므로 cleaner.js·hide.css 를 아예 주입하지 않는다.
+    excludeMatches: [
+      "*://mail.google.com/*",
+      "*://docs.google.com/*",
+      "*://drive.google.com/*",
+      "*://calendar.google.com/*",
+      "*://keep.google.com/*"
+    ],
     js: ["cleaner.js"],
     css: ["hide.css"],
     runAt: "document_end",

@@ -440,6 +440,19 @@ MAIN world(flashvars 접근 때문)라 `chrome.*` 를 못 쓴다 →
      사이트 앱이 관리하지 않아 괜찮았다. 같은 증상이 광고 셀렉터 쪽에서 나면
      거기도 숨김으로 바꿀 것.
 
+0-2. **범용 광고 선택자가 정상 웹앱의 본문을 지운다** (v2.15.2, Gmail). 증상: 메일을
+   열면 제목만 있고 보낸 사람·본문이 통째로 빈다. 콘솔 오류 없음.
+   - 원인: Gmail 메일 컨테이너 클래스가 **`adn ads`** — `cleaner.js` AD_SELECTORS 와
+     `hide.css` 의 `.ads` 에 걸려 숨김 + 삭제됐다.
+   - 찾은 법: 확장 켠 크롬에서 MutationObserver 로 `.adn/.a3s` 가 든 노드의 삭제를
+     기록 → `DIV.adn ads` 삭제 포착. 같은 페이지에 `class="adn ads"` div 를 만들면
+     hide.css 로 `display:none` + 0.5초 안에 삭제됨을 재현.
+   - 수정: `background.js` 의 cleaner 등록에 `excludeMatches`(mail/docs/drive/
+     calendar/keep.google.com) — 광고 없는 웹앱엔 cleaner·hide.css 자체를 안 넣는다.
+     `.ads` 선택자는 광고 사이트에서 실제로 쓰여 남겨 둠. 다른 웹앱에서 같은 증상이
+     나면 그 호스트를 `excludeMatches` 에 추가할 것.
+   - 등록 정의 변경은 확장 새로고침 시 `onInstalled` → `resetAndSyncNow()` 로 반영됨.
+
 1. **광고 도메인이 매 접속마다 바뀜** — kissjav의 광고는 `coverdistilltile.com`,
    `qfanakacp.in`, `alfalfaemployeeresource.com` 처럼 랜덤 영단어 도메인을 씀.
    개별 도메인 추가로는 못 막아서 → `initiatorDomains` 화이트리스트 규칙(id:4)으로
@@ -615,4 +628,6 @@ node --check popup-guard.js && node --check downloader.js && node --check cleane
 - nightyd2.top 미디어 문서 플레이어 (v2.15.1): `/hls/playlist` iframe 감지, 1회용
   플레이리스트 재획득, AES-128 복호화. node 하네스로 실제 받기·복호화·ffprobe 확인,
   브라우저에서 재획득·버튼 위치 확인. 확장 재로드 후 실저장은 사용자 확인 필요.
-- version 2.15.1.
+- Gmail 본문 사라짐 수정 (v2.15.2): Gmail 등 구글 웹앱에서 cleaner·hide.css 제외.
+  원인(`.adn.ads` 삭제)은 확장 켠 크롬에서 포착·재현. 확장 재로드 후 실사용은 사용자 확인 필요.
+- version 2.15.2.
