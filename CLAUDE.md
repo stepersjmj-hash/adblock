@@ -29,7 +29,7 @@
 - watchfreejavonline.co 전용 강화 (rules.json id:6): 같은 화이트리스트 방식.
   영상은 `xxembed.com` 외부 임베드 iframe이라 반드시 허용 목록에 있어야 재생됨
   (직접 열면 리퍼러 체크로 "Embeds disabled" — 반드시 사이트 안에서 재생 테스트).
-  허용: watchfreejavonline.co, xxembed.com, cdnjs.cloudflare.com(jQuery),
+  허용: watchfreejavonline.co, xxembed.com, 2471688.xyz, xxxbed.cyou, cdnjs.cloudflare.com(jQuery),
   googleapis.com, gstatic.com. 실측 광고 도메인: aboundadmirermyself.com,
   illinformed-summer.com, portalfluently.com, vivodemisrentas.net,
   diagramjawlineunhappy.com, normal-place.com, thekav.co(myexo=ExoClick 래퍼),
@@ -44,6 +44,21 @@
   안내" 오버레이)은 cleaner.js의 `SITE_SELECTORS`로 DOM에서 제거 (v2.4.0).
   "(1) New Message!" 탭 제목 변조는 thekav.co inpage 스크립트 짓 — id:6이
   스크립트를 차단하므로 확장 설치 환경에선 발생 안 함.
+  **플레이어 교체 → 영상 안 보임** (v2.16.1, s32 `/ipzz-888/`): 사이트가
+  `fakeplayer` 워드프레스 플러그인으로 바뀜. 포스터를 누르면 팝업 → VAST 광고 →
+  `script.fp-embed`(JSON) 안의 진짜 iframe 을 삽입한다. **클릭 전 DOM 에는 플레이어
+  iframe 이 없으니** 호스트는 `.fp-embed` 에서 확인할 것. 글 60개 표본:
+  `2471688.xyz` 54개, `xxxbed.cyou` 6개 — 둘 다 id:6 허용 목록에 없어 막혔었음 → 추가.
+  다시 "영상이 안 보인다"면 `.fp-embed` 의 호스트가 또 바뀌었는지부터 볼 것.
+  - `2471688.xyz` 는 abyss.to 플레이어(`iamcdn.net/player-v5`)의 전용 도메인.
+    주소창에 직접 열면 abyss.to 로 튕김 → 사이트 안에서만 테스트 가능.
+  - 이 플레이어의 팝업은 **문서에 붙이지 않은 `<a target=_blank>` 를 `.click()`** 해서
+    document 클릭 리스너에 안 잡힌다 → popup-guard 가
+    `HTMLAnchorElement.prototype.click` 도 감싸 같은 판정을 한다.
+  - 플레이어가 첫 클릭을 팝업용으로 삼켜서 재생 버튼을 두 번 눌러야 한다
+    (포스터 클릭까지 총 3번). 광고 창은 안 열린다.
+  - 실측 광고: mavrtracktor.com(VAST), decafeligiblyhad.com, dsehybrid.com,
+    acidic-deal.com(팝업), namebrain.org(스크립트).
 - nswpedia.com 전용 강화 (rules.json id:7, v2.3.0): 같은 화이트리스트 방식.
   jQuery·폰트·이미지 전부 자체 호스팅이라 허용 목록이 단순함
   (nswpedia.com, googleapis.com, gstatic.com — 뒤 둘은 안전용).
@@ -632,4 +647,7 @@ Playwright `--load-extension`으로 올린 확장은 `runtime.reload()` 하면 �
   브라우저에서 재획득·버튼 위치 확인. 확장 재로드 후 실저장은 사용자 확인 필요.
 - Gmail 본문 사라짐 수정 (v2.15.2): Gmail 등 구글 웹앱에서 cleaner·hide.css 제외.
   원인(`.adn.ads` 삭제)은 확장 켠 크롬에서 포착·재현. 확장 재로드 후 실사용은 사용자 확인 필요.
-- version 2.15.2.
+- watchfreejavonline 영상 안 보임 수정 (v2.16.1): 플레이어 호스트 2종 허용 + 팝업 차단
+  보강. 확장 켠 크롬에서 ipzz-888 실제 재생·광고 탭 0개 확인. xxxbed.cyou 글은 규칙만
+  추가했고 재생은 미확인. 새 플레이어(abyss)의 다운로드 버튼은 미지원.
+- version 2.16.1.
